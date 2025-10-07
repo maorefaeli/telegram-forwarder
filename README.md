@@ -369,15 +369,12 @@ If you encounter issues:
 
 ```
 telegram-forwarder/
-├── pyproject.toml         # Python project configuration
+├── pyproject.toml        # Python project configuration
 ├── uv.lock               # Dependency lock file
 ├── README.md             # This file
 ├── .gitignore            # Git ignore file
 ├── telegram_forwarder/   # Main package
-│   ├── __init__.py       # Package initialization
-│   └── main.py           # Main script
 ├── tests/                # Test directory
-│   └── test_main.py      # Unit tests
 ├── config.env.example    # Configuration template
 ├── .env                  # Your configuration (create this)
 └── session.session       # Telegram session (created after first run)
