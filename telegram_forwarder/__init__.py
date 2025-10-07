@@ -1,3 +1,3 @@
-from .main import TelegramForwarder, main, cli
+from .main import TelegramForwarder, cli, main
 
 __all__ = ["TelegramForwarder", "main", "cli"]

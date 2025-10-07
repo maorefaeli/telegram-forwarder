@@ -276,6 +276,60 @@ python -m pytest tests/ -v
 2. **Test with a small date range**: Use specific `START_DATE` and `END_DATE` to limit the scope
 3. **Use a test chat**: Consider using a test group or chat for initial testing
 
+## Development
+
+### Code Quality
+
+This project uses **Ruff** for linting and formatting to maintain high code quality:
+
+```bash
+# Install dev dependencies (includes ruff)
+uv sync --extra dev
+
+# Check for linting issues
+ruff check .
+
+# Fix auto-fixable linting issues
+ruff check . --fix
+
+# Format code
+ruff format .
+
+# Run both check and format
+ruff check . --fix && ruff format .
+```
+
+### Linting Configuration
+
+The project is configured with:
+- **Line length**: 120 characters
+- **Python version**: 3.11+
+- **Rules**: pycodestyle, pyflakes, isort, flake8-bugbear, pyupgrade
+- **Import organization**: Automatic import sorting with first-party package recognition
+
+### Pre-commit Setup (Optional)
+
+You can set up pre-commit hooks to automatically run linting:
+
+```bash
+# Install pre-commit
+pip install pre-commit
+
+# Create .pre-commit-config.yaml
+cat > .pre-commit-config.yaml << EOF
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.13.2
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+EOF
+
+# Install the git hook scripts
+pre-commit install
+```
+
 ## Troubleshooting
 
 ### Common Issues
