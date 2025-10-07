@@ -6,17 +6,27 @@ from unittest.mock import Mock, patch, AsyncMock
 from telegram_forwarder.main import TelegramForwarder
 
 
+def get_base_config():
+    """Get base configuration for tests."""
+    return {
+        'API_ID': '123456',
+        'API_HASH': 'test_hash',
+        'PHONE': '+1234567890',
+        'CHAT_USERNAME_OR_ID': 'test_chat',
+        'RATE_LIMITING_ENABLED': 'true',
+        'GLOBAL_MESSAGES_PER_SECOND': '30',
+        'GROUP_MESSAGES_PER_MINUTE': '20',
+        'INDIVIDUAL_MESSAGES_PER_SECOND': '1',
+        'RATE_LIMIT_BUFFER': '0.1'
+    }
+
+
 class TestTelegramForwarder:
     """Test cases for TelegramForwarder class."""
     
     def test_init_with_valid_config(self):
         """Test initialization with valid configuration."""
-        with patch.dict('os.environ', {
-            'API_ID': '123456',
-            'API_HASH': 'test_hash',
-            'PHONE': '+1234567890',
-            'CHAT_USERNAME_OR_ID': 'test_chat'
-        }):
+        with patch.dict('os.environ', get_base_config()):
             with patch('telegram_forwarder.main.load_dotenv'):
                 with patch('telegram_forwarder.main.TelegramClient'):
                     forwarder = TelegramForwarder()
@@ -27,23 +37,38 @@ class TestTelegramForwarder:
     
     def test_init_missing_required_config(self):
         """Test initialization fails with missing required configuration."""
-        with patch.dict('os.environ', {
-            'API_ID': '123456',
-            'API_HASH': 'test_hash',
-            # Missing PHONE and CHAT_USERNAME_OR_ID
-        }):
+        config = get_base_config()
+        del config['PHONE']
+        del config['CHAT_USERNAME_OR_ID']
+        
+        with patch.dict('os.environ', config):
             with patch('telegram_forwarder.main.load_dotenv'):
                 with pytest.raises(ValueError, match="Missing required configuration"):
                     TelegramForwarder()
     
+    def test_init_missing_rate_limiting_config(self):
+        """Test initialization fails with missing rate limiting configuration."""
+        config = get_base_config()
+        del config['RATE_LIMITING_ENABLED']
+        
+        with patch.dict('os.environ', config):
+            with patch('telegram_forwarder.main.load_dotenv'):
+                with pytest.raises(ValueError, match="Missing required configuration: RATE_LIMITING_ENABLED"):
+                    TelegramForwarder()
+    
+    def test_init_invalid_rate_limiting_config(self):
+        """Test initialization fails with invalid rate limiting configuration."""
+        config = get_base_config()
+        config['GLOBAL_MESSAGES_PER_SECOND'] = 'invalid_number'
+        
+        with patch.dict('os.environ', config):
+            with patch('telegram_forwarder.main.load_dotenv'):
+                with pytest.raises(ValueError, match="Invalid configuration value for GLOBAL_MESSAGES_PER_SECOND"):
+                    TelegramForwarder()
+    
     def test_parse_entity_identifier_numeric(self):
         """Test parsing numeric entity identifier."""
-        with patch.dict('os.environ', {
-            'API_ID': '123456',
-            'API_HASH': 'test_hash',
-            'PHONE': '+1234567890',
-            'CHAT_USERNAME_OR_ID': 'test_chat'
-        }):
+        with patch.dict('os.environ', get_base_config()):
             with patch('telegram_forwarder.main.load_dotenv'):
                 with patch('telegram_forwarder.main.TelegramClient'):
                     forwarder = TelegramForwarder()
@@ -52,12 +77,7 @@ class TestTelegramForwarder:
     
     def test_parse_entity_identifier_string(self):
         """Test parsing string entity identifier."""
-        with patch.dict('os.environ', {
-            'API_ID': '123456',
-            'API_HASH': 'test_hash',
-            'PHONE': '+1234567890',
-            'CHAT_USERNAME_OR_ID': 'test_chat'
-        }):
+        with patch.dict('os.environ', get_base_config()):
             with patch('telegram_forwarder.main.load_dotenv'):
                 with patch('telegram_forwarder.main.TelegramClient'):
                     forwarder = TelegramForwarder()
@@ -66,12 +86,7 @@ class TestTelegramForwarder:
     
     def test_parse_date_valid_format(self):
         """Test parsing valid date formats."""
-        with patch.dict('os.environ', {
-            'API_ID': '123456',
-            'API_HASH': 'test_hash',
-            'PHONE': '+1234567890',
-            'CHAT_USERNAME_OR_ID': 'test_chat'
-        }):
+        with patch.dict('os.environ', get_base_config()):
             with patch('telegram_forwarder.main.load_dotenv'):
                 with patch('telegram_forwarder.main.TelegramClient'):
                     forwarder = TelegramForwarder()
@@ -96,12 +111,7 @@ class TestTelegramForwarder:
     
     def test_parse_date_invalid_format(self):
         """Test parsing invalid date format returns None."""
-        with patch.dict('os.environ', {
-            'API_ID': '123456',
-            'API_HASH': 'test_hash',
-            'PHONE': '+1234567890',
-            'CHAT_USERNAME_OR_ID': 'test_chat'
-        }):
+        with patch.dict('os.environ', get_base_config()):
             with patch('telegram_forwarder.main.load_dotenv'):
                 with patch('telegram_forwarder.main.TelegramClient'):
                     forwarder = TelegramForwarder()
@@ -110,12 +120,7 @@ class TestTelegramForwarder:
     
     def test_parse_date_empty_string(self):
         """Test parsing empty date string returns None."""
-        with patch.dict('os.environ', {
-            'API_ID': '123456',
-            'API_HASH': 'test_hash',
-            'PHONE': '+1234567890',
-            'CHAT_USERNAME_OR_ID': 'test_chat'
-        }):
+        with patch.dict('os.environ', get_base_config()):
             with patch('telegram_forwarder.main.load_dotenv'):
                 with patch('telegram_forwarder.main.TelegramClient'):
                     forwarder = TelegramForwarder()
@@ -200,15 +205,14 @@ class TestIntegration:
     
     @pytest.mark.asyncio
     async def test_dry_run_mode_integration(self):
-        """Test that dry run mode prevents actual message sending."""
-        with patch.dict('os.environ', {
-            'API_ID': '123456',
-            'API_HASH': 'test_hash',
-            'PHONE': '+1234567890',
-            'CHAT_USERNAME_OR_ID': 'test_chat',
-            'TARGET_CHAT_USERNAME_OR_ID': 'test_target',
-            'DRY_RUN': 'true'
-        }):
+                """Test that dry run mode prevents actual message sending."""
+                config = get_base_config()
+                config.update({
+                    'TARGET_CHAT_USERNAME_OR_ID': 'test_target',
+                    'DRY_RUN': 'true'
+                })
+                
+                with patch.dict('os.environ', config):
             with patch('telegram_forwarder.main.load_dotenv'):
                 with patch('telegram_forwarder.main.TelegramClient') as mock_client:
                     # Mock the client methods

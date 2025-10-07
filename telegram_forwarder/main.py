@@ -17,6 +17,20 @@ from telethon import TelegramClient
 from telethon.errors import SessionPasswordNeededError, FloodWaitError
 from telethon.tl.types import User, Chat, Channel
 
+from .rate_limiter import RateLimiter
+
+
+def parse_boolean_env(value: str) -> bool:
+    """Parse a boolean value from environment variable string.
+    
+    Args:
+        value: String value from environment variable
+        
+    Returns:
+        True if value represents a truthy value, False otherwise
+    """
+    return value.strip().lower() in ('true', '1', 'yes', 'on')
+
 
 class TelegramForwarder:
     def __init__(self):
@@ -37,8 +51,35 @@ class TelegramForwarder:
         self.end_date = self._parse_date(end_date_str) if end_date_str else None
         
         # Parse dry run mode
-        dry_run_str = os.getenv('DRY_RUN', 'false').strip().lower()
-        self.dry_run = dry_run_str in ('true', '1', 'yes', 'on')
+        dry_run_str = os.getenv('DRY_RUN', 'false')
+        self.dry_run = parse_boolean_env(dry_run_str)
+        
+        # Parse rate limiting configuration
+        rate_limiting_config = {}
+        
+        # Parse boolean values
+        rate_limiting_enabled_str = os.getenv('RATE_LIMITING_ENABLED')
+        if rate_limiting_enabled_str is None:
+            raise ValueError("Missing required configuration: RATE_LIMITING_ENABLED")
+        rate_limiting_config['rate_limiting_enabled'] = parse_boolean_env(rate_limiting_enabled_str)
+        
+        # Parse numeric values
+        for key, env_var in [
+            ('rate_limit_buffer', 'RATE_LIMIT_BUFFER'),
+            ('global_messages_per_second', 'GLOBAL_MESSAGES_PER_SECOND'),
+            ('group_messages_per_minute', 'GROUP_MESSAGES_PER_MINUTE'),
+            ('individual_messages_per_second', 'INDIVIDUAL_MESSAGES_PER_SECOND'),
+        ]:
+            value_str = os.getenv(env_var)
+            if value_str is None:
+                raise ValueError(f"Missing required configuration: {env_var}")
+            try:
+                rate_limiting_config[key] = float(value_str)
+            except ValueError:
+                raise ValueError(f"Invalid configuration value for {env_var}: '{value_str}'. Must be a number.")
+        
+        # Initialize rate limiter
+        self.rate_limiter = RateLimiter(rate_limiting_config)
         
         # Validate required configuration
         if not all([self.api_id, self.api_hash, self.phone, self.chat_username_or_id]):
@@ -232,11 +273,16 @@ class TelegramForwarder:
             return
             
         try:
+            # Apply rate limiting
+            wait_time = await self.rate_limiter.wait_if_needed(self.target_entity)
+            if wait_time > 0:
+                print(f"⏳ Rate limiting: waited {wait_time:.2f} seconds")
+            
             print(f"📅 Sending date header: ===== {date_str} =====")
             await self.client.send_message(self.target_entity, f"===== {date_str} =====")
             print(f"✅ Date header sent successfully: {date_str}")
         except FloodWaitError as e:
-            print(f"⏳ Rate limited. Waiting {e.seconds} seconds...")
+            print(f"⏳ Telegram rate limited. Waiting {e.seconds} seconds...")
             await asyncio.sleep(e.seconds)
             print(f"📅 Retrying date header: ===== {date_str} =====")
             await self.client.send_message(self.target_entity, f"===== {date_str} =====")
@@ -263,6 +309,11 @@ class TelegramForwarder:
                 print(f"   Message ID: {message.id}")
                 return
             
+            # Apply rate limiting
+            wait_time = await self.rate_limiter.wait_if_needed(self.target_entity)
+            if wait_time > 0:
+                print(f"⏳ Rate limiting: waited {wait_time:.2f} seconds")
+            
             print(f"📤 Forwarding message from {sender_name} at {message.date}")
             print(f"   Content: {msg_preview}")
             
@@ -270,7 +321,7 @@ class TelegramForwarder:
             print(f"✅ Message forwarded successfully")
             
         except FloodWaitError as e:
-            print(f"⏳ Rate limited. Waiting {e.seconds} seconds...")
+            print(f"⏳ Telegram rate limited. Waiting {e.seconds} seconds...")
             await asyncio.sleep(e.seconds)
             print(f"📤 Retrying message forward...")
             await self.client.forward_messages(self.target_entity, message)
@@ -293,6 +344,16 @@ class TelegramForwarder:
         print(f"📤 Target chat: {self.target_entity}")
         if self.dry_run:
             print("🧪 DRY RUN MODE: Messages will be logged but NOT sent")
+        
+        # Show rate limiting info
+        if self.rate_limiter.enabled:
+            chat_type = self.rate_limiter.get_chat_type(self.target_entity)
+            print(f"⏱️ Rate limiting enabled for {chat_type} chat")
+            stats = self.rate_limiter.get_stats()
+            print(f"   Limits: {stats['limits']}")
+        else:
+            print("⚡ Rate limiting disabled")
+        
         print("=" * 60)
         
         last_day = None
@@ -364,9 +425,21 @@ class TelegramForwarder:
                 # Forward the message
                 await self.forward_message(message)
                 
-                # Progress indicator
+                # Progress indicator with estimated completion time
                 if message_count % 3 == 0:
                     print(f"📈 Processed {message_count} messages so far...")
+                    
+                    # Show estimated completion time if rate limiting is enabled
+                    if self.rate_limiter.enabled and message_count > 0:
+                        # Estimate remaining messages (rough approximation)
+                        remaining_estimate = max(0, total_checked - message_count)
+                        if remaining_estimate > 0:
+                            estimated_time = self.rate_limiter.estimate_completion_time(remaining_estimate, self.target_entity)
+                            if estimated_time > 0:
+                                minutes = int(estimated_time // 60)
+                                seconds = int(estimated_time % 60)
+                                print(f"⏱️ Estimated completion time: {minutes}m {seconds}s (rate limited)")
+                    
                     print("-" * 40)
         
         except KeyboardInterrupt:
@@ -382,6 +455,16 @@ class TelegramForwarder:
             print(f"📊 Total messages checked: {total_checked}")
             print(f"✅ Messages processed: {message_count}")
             print(f"📅 Date range: {self.start_date or 'beginning'} to {self.end_date or 'now'}")
+            
+            # Show rate limiting statistics
+            if self.rate_limiter.enabled:
+                stats = self.rate_limiter.get_stats()
+                print(f"⏱️ Rate limiting stats:")
+                print(f"   Total waits: {stats['total_waits']}")
+                print(f"   Total wait time: {stats['total_wait_time']:.2f} seconds")
+                if stats['total_waits'] > 0:
+                    print(f"   Average wait time: {stats['average_wait_time']:.2f} seconds")
+                print(f"   Active chat buckets: {stats['active_chat_buckets']}")
     
     async def run(self):
         """Run the complete forwarding process."""

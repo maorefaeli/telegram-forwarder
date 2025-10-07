@@ -8,7 +8,7 @@ A Python tool to help forward Telegram chat messages from your chat history to a
 - 📅 **Date Headers**: Automatically adds date separators when the day changes
 - 🎯 **Date Filtering**: Optional start/end date filters to forward specific time periods
 - 📱 **Media Support**: Forwards all associated media (photos, videos, documents, etc.)
-- 🛡️ **Rate Limiting**: Handles Telegram's rate limits automatically
+- 🛡️ **Smart Rate Limiting**: Configurable rate limiting with token bucket algorithm
 - 🔐 **Secure**: Uses Telegram's official API with proper authentication
 
 ## Prerequisites
@@ -92,6 +92,13 @@ END_DATE=
 
 # Optional: Dry run mode (set to true to only log messages without sending them)
 DRY_RUN=false
+
+# Rate Limiting Configuration
+RATE_LIMITING_ENABLED=true
+GLOBAL_MESSAGES_PER_SECOND=30
+GROUP_MESSAGES_PER_MINUTE=20
+INDIVIDUAL_MESSAGES_PER_SECOND=1
+RATE_LIMIT_BUFFER=0.1
    ```
 
 ### Getting Telegram API Credentials
@@ -126,6 +133,38 @@ TARGET_CHAT_USERNAME_OR_ID=@myforwardgroup
 - Send to another user: `TARGET_CHAT_USERNAME_OR_ID=@anotherfriend`
 - Send to a channel: `TARGET_CHAT_USERNAME_OR_ID=@mychannel`
 - Send to same chat: `TARGET_CHAT_USERNAME_OR_ID=` (leave empty)
+
+### Rate Limiting Configuration
+
+The tool includes intelligent rate limiting to respect Telegram's API limits and prevent overwhelming users:
+
+**Rate Limits (with 10% safety buffer):**
+- **Individual chats**: 0.9 messages/second (prevents overwhelming users)
+- **Groups/Supergroups**: 18 messages/minute (respects group limits)
+- **Broadcast channels**: 27 messages/second (uses global limit)
+- **Global limit**: 27 messages/second (prevents API abuse)
+
+**Configuration Options:**
+```env
+# Enable/disable rate limiting
+RATE_LIMITING_ENABLED=true
+
+# Telegram's base limits (tool applies 10% buffer automatically)
+GLOBAL_MESSAGES_PER_SECOND=30
+GROUP_MESSAGES_PER_MINUTE=20
+INDIVIDUAL_MESSAGES_PER_SECOND=1
+
+# Safety buffer (0.1 = 10% buffer)
+RATE_LIMIT_BUFFER=0.1
+```
+
+**Features:**
+- ✅ **Automatic chat type detection** (User/Group/Channel)
+- ✅ **Token bucket algorithm** for smooth rate limiting
+- ✅ **Per-chat tracking** for multiple conversations
+- ✅ **Estimated completion time** with rate limiting
+- ✅ **Statistics tracking** (total waits, wait time)
+- ✅ **Configurable limits** for different use cases
 
 ## Usage
 
@@ -175,9 +214,11 @@ In dry run mode, the tool will:
 
 1. **Authentication**: The tool connects to Telegram using your API credentials
 2. **Chat Lookup**: Finds the specified source and target chats
-3. **Message Iteration**: Goes through all messages in chronological order
-4. **Date Headers**: Adds `===== YYYY-MM-DD =====` when the day changes
-5. **Message Forwarding**: Forwards each message with all associated media
+3. **Rate Limiting Setup**: Initializes rate limiter based on chat type and configuration
+4. **Message Iteration**: Goes through all messages in chronological order
+5. **Rate Limiting**: Applies intelligent delays to respect Telegram's limits
+6. **Date Headers**: Adds `===== YYYY-MM-DD =====` when the day changes
+7. **Message Forwarding**: Forwards each message with all associated media
 
 ### Example Output
 
@@ -253,8 +294,11 @@ python -m pytest tests/ -v
    - This is normal for accounts with two-factor authentication enabled
 
 4. **Rate limiting**
-   - The tool handles this automatically
+   - The tool handles this automatically with intelligent rate limiting
+   - Individual chats: ~1 message/second (prevents overwhelming users)
+   - Groups: ~18 messages/minute (respects group limits)
    - Very large chats may take several hours due to rate limits
+   - Use `RATE_LIMITING_ENABLED=false` to disable (not recommended)
 
 ### Getting Help
 
